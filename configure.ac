@@ -114,6 +114,22 @@ else
   AC_MSG_RESULT($CFG_WITH_JEMALLOC)
 fi
 
+# Flag to enable linking Verilator with METIS if available.
+# METIS is used only by the compiler binary itself, for --btrsim tile
+# partitioning; it is never linked into ButterSim's generated runtime output.
+AC_MSG_CHECKING(whether to use METIS)
+AC_ARG_ENABLE([metis],
+              [AS_HELP_STRING([--enable-metis],
+                               [Use libmetis for --btrsim tile partitioning
+                                @<:@default=check@:>@])],
+              [case "${enableval}" in
+                yes) CFG_WITH_METIS=yes ;;
+                no)  CFG_WITH_METIS=no ;;
+                *)   AC_MSG_ERROR([bad value '${enableval}' for --enable-metis]) ;;
+               esac],
+              [CFG_WITH_METIS=check;])
+AC_MSG_RESULT($CFG_WITH_METIS)
+
 # Flag to enable code coverage build with gcov
 AC_MSG_CHECKING(whether to build for gcov code coverage collection)
 AC_ARG_ENABLE([dev-gcov],
@@ -812,8 +828,31 @@ if test "$CFG_HAVE_JEMALLOC" = "yes" || test "$CFG_HAVE_TCMALLOC" = "yes"; then
   _MY_CXX_CHECK_OPT(CFG_CXXFLAGS_SRC,-fno-builtin-free)
 fi
 
+# Test for METIS (header + link, since unlike jemalloc/tcmalloc, METIS is
+# actually called from Verilator's own source, not just malloc-overridden)
+CFG_HAVE_METIS=no
+CFG_LIBS_METIS=
+if test "$CFG_WITH_METIS" != "no"; then
+  ACO_SAVE_LIBS="$LIBS"
+  LIBS="$LIBS -lmetis"
+  AC_MSG_CHECKING([whether METIS is available (metis.h and -lmetis)])
+  AC_LINK_IFELSE(
+      [AC_LANG_PROGRAM([[#include <metis.h>]],
+                        [[auto fp = &METIS_PartGraphKway; (void)fp;]])],
+      [CFG_HAVE_METIS=yes],
+      [CFG_HAVE_METIS=no])
+  AC_MSG_RESULT($CFG_HAVE_METIS)
+  LIBS="$ACO_SAVE_LIBS"
+  if test "$CFG_HAVE_METIS" = "yes"; then
+    CFG_LIBS_METIS="-lmetis"
+    AC_DEFINE([HAVE_METIS],[1],[Defined if have METIS graph partitioning library])
+  elif test "$CFG_WITH_METIS" = "yes"; then
+    AC_MSG_ERROR([--enable-metis was given but METIS (metis.h/-lmetis) is not available])
+  fi
+fi
+
 # Finished with libraries
-CFG_LIBS="$CFG_LIBS_MALLOC $CFG_LIBS"
+CFG_LIBS="$CFG_LIBS_MALLOC $CFG_LIBS_METIS $CFG_LIBS"
 AC_SUBST(CFG_LIBS)
 
 # Need C++14 at least

@@ -462,12 +462,19 @@ class DelayedRecord final : public VNVisitorConst, public DelayedBase {
         TargetInfo& targetInfo = [&]() -> TargetInfo& {
             if (AstVarRef* const refp = VN_CAST(nbaRefp, VarRef)) {
                 AstVarScope* const vscp = refp->varScopep();
+                // ButterSim backend: this is the one unambiguous moment the compiler knows this
+                // variable is clocked register state, before any of the (mutually exclusive,
+                // LHS-node-type-destroying) NBA lowering schemes run. AstVarScope itself doesn't
+                // survive to the ButterSim backend's much-later insertion point (V3Descope
+                // deletes it), so record this on the persistent AstVar instead.
+                vscp->varp()->btrsimClockedState(true);
                 TargetInfo& info = m_state.targetInfo(vscp);
                 if (!vscp->user2SetOnce()) m_state.nbaVscps.emplace_back(vscp);
                 return info;
             }
             if (AstMemberRef* const memberRefp = VN_CAST(nbaRefp, MemberRef)) {
                 AstVar* const varp = memberRefp->varp();
+                varp->btrsimClockedState(true);
                 TargetInfo& info = m_state.targetInfo(varp);
                 if (!varp->user2SetOnce()) m_state.nbaVarps.emplace_back(varp);
                 return info;

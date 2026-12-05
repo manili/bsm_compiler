@@ -278,6 +278,7 @@ private:
     bool m_coverageToggle = false;  // main switch: --coverage-toggle
     bool m_coverageUnderscore = false;  // main switch: --coverage-underscore
     bool m_coverageUser = false;    // main switch: --coverage-func
+    bool m_btrsim = false;            // main switch: --btrsim
     bool m_cxxModules = false;      // main switch: --cxx-modules
     bool m_debugCheck = false;      // main switch: --debug-check
     bool m_debugCollision = false;  // main switch: --debug-collision
@@ -367,6 +368,19 @@ private:
     uint32_t    m_coverageMaxBins = 1024;  // main switch: --coverage-max-bins
     uint32_t    m_coverageMaxRealBins = 1024;  // main switch: --coverage-max-real-bins
     int         m_coverageMaxWidth = 256; // main switch: --coverage-max-width
+    string      m_btrsimArch = "d";   // main switch: --btrsim-arch (d)
+    bool        m_btrsimBalanceArrayWords = true;  // main switch: --btrsim-balance-array-words
+    int         m_btrsimMaxMergePerSlot = 12;  // main switch: --btrsim-max-merge-per-slot (0=off)
+    int         m_btrsimMaxTaskOps = 384;  // main switch: --btrsim-max-task-ops (0=legacy)
+    int         m_btrsimMemoryTiles = 1;  // main switch: --btrsim-memory-tiles (0=worker .bss)
+    int         m_btrsimMemTileThresholdWords = 64;  // main switch: --btrsim-mem-tile-threshold-words
+    int         m_btrsimMinParallelism = 256;  // main switch: --btrsim-min-parallelism (>= 1)
+    bool        m_btrsimPow2DepthP = false;  // main switch: --btrsim-pow2-depth-p
+    // 32 matches the hardware descriptor format (FLIT 1 HDR_EXEC.ts[31:0]); 64 remains
+    // selectable for extended software-only RefSim runs.
+    //
+    int         m_btrsimTsWidth = 32;   // main switch: --btrsim-ts-width (32/64)
+    int         m_btrsimWorkerTiles = 4;    // main switch: --btrsim-worker-tiles (>= 0)
     int         m_debugAllocRandom = 0;  // main switch: --debug-alloc-random <seed>
     int         m_expandLimit = 256;  // main switch: --expand-limit
     int         m_gateStmts = 100;    // main switch: --gate-stmts
@@ -596,6 +610,7 @@ public:
     bool coverageToggle() const { return m_coverageToggle; }
     bool coverageUnderscore() const { return m_coverageUnderscore; }
     bool coverageUser() const { return m_coverageUser; }
+    bool btrsim() const VL_MT_SAFE { return m_btrsim; }
     bool debugCheck() const VL_MT_SAFE { return m_debugCheck; }
     bool debugCollision() const { return m_debugCollision; }
     bool debugEmitV() const VL_MT_SAFE { return m_debugEmitV; }
@@ -686,6 +701,19 @@ public:
     uint32_t coverageMaxBins() const { return m_coverageMaxBins; }
     uint32_t coverageMaxRealBins() const { return m_coverageMaxRealBins; }
     int coverageMaxWidth() const { return m_coverageMaxWidth; }
+    const string& btrsimArch() const VL_MT_SAFE { return m_btrsimArch; }
+    bool btrsimBalanceArrayWords() const VL_MT_SAFE { return m_btrsimBalanceArrayWords; }
+    int btrsimMaxMergePerSlot() const VL_MT_SAFE { return m_btrsimMaxMergePerSlot; }
+    int btrsimMaxTaskOps() const VL_MT_SAFE { return m_btrsimMaxTaskOps; }
+    int btrsimMemoryTiles() const VL_MT_SAFE { return m_btrsimMemoryTiles; }
+    int btrsimMemTileThresholdWords() const VL_MT_SAFE { return m_btrsimMemTileThresholdWords; }
+    int btrsimMinParallelism() const VL_MT_SAFE { return m_btrsimMinParallelism; }
+    bool btrsimPow2DepthP() const VL_MT_SAFE { return m_btrsimPow2DepthP; }
+    int btrsimTsWidth() const VL_MT_SAFE { return m_btrsimTsWidth; }
+    // The C type name --btrsim-ts-width selects; what the emitters print as btrsim_ts_t's
+    // definition and what the generated makefile injects as -DBTRSIM_TS_TYPE.
+    string btrsimTsTypeName() const { return "uint" + std::to_string(m_btrsimTsWidth) + "_t"; }
+    int btrsimWorkerTiles() const VL_MT_SAFE { return m_btrsimWorkerTiles; }
     int debugAllocRandom() const { return m_debugAllocRandom; }
     bool dumpTreeAddrids() const VL_MT_SAFE;
     int expandLimit() const { return m_expandLimit; }

@@ -46,6 +46,9 @@ PACKAGE_VERSION_STRING_CHAR
 // Define if compiled with tcmalloc
 #undef HAVE_TCMALLOC
 
+// Define if have METIS graph partitioning library (used by --btrsim)
+#undef HAVE_METIS
+
 // Define if compiled with AddressSanitizer
 #undef HAVE_DEV_ASAN
 

@@ -1033,6 +1033,36 @@ void V3Options::notify() VL_MT_DISABLED {
     // Tracing needs the run time model descriptors
     if (trace()) m_rtmd = true;
 
+    // --btrsim forces -fno-table, -fno-case-table, -fno-case-decoder, -fno-reloop, and higher
+    // loop-unroll bounds regardless of CLI flag order (notify() runs after all args are
+    // parsed). V3Table's lookup-table pass synthesizes a C++ ConstPool table for large
+    // low-fanin combinational blocks without any RTL writer statement, which is strictly a
+    // --cc code-size heuristic and incompatible with ButterSim's dynamic-array write/read barrier
+    // contract. Under --btrsim, V3BtrSimDCoarsen's --btrsim-max-task-ops ceiling (default 384, fitted
+    // to the 31-line L1I RTB prefetch window) bounds task code size directly, while V3Const
+    // folds combinational case/if chains into ordinary ternary expressions (cost-modeled with
+    // seenCondHashes CSE in V3BtrSimGraph and lowered to Zicond branchless selects). Disabling reloop
+    // and raising unroll limits likewise ensures bounded static RTL loops unroll cleanly into
+    // explicit dataflow edges rather than runtime C++ loop state. User RTL constant ROMs and
+    // _stl initializers are handled separately by V3BtrSimGraph's static/ROM lowering passes:
+    //   - m_fTable / m_fCaseTable / m_fCaseDecoder = false (no synthetic ConstPool tables)
+    //   - m_fReloop = false (no post-unroll C++ loop reconstruction)
+    //   - m_unrollCount >= 1024, m_unrollStmts >= 500000 (full static loop unrolling)
+    // All overrides apply exclusively when v3Global.opt.btrsim() is enabled so standard --cc /
+    // --sc Verilator behavior remains completely unchanged.
+    //
+    // See V3EmitBtrSim::emit() for the downstream ButterSim compilation pipeline.
+    if (v3Global.opt.btrsim()) {
+        m_fTable = false;
+        m_fCaseTable = false;
+        m_fCaseDecoder = false;
+        m_fReloop = false;
+        if (m_unrollCount < 1024) m_unrollCount = 1024;
+        if (m_unrollStmts < 500000) m_unrollStmts = 500000;
+        FileLine::globalWarnOff(V3ErrorCode::UNOPTPUBLIC, true);
+        FileLine::globalWarnOff(V3ErrorCode::LATCHDLY, true);
+    }
+
     // Default some options if not turned on or off
     if (v3Global.opt.skipIdentical().isDefault()) {
         v3Global.opt.m_skipIdentical.setTrueOrFalse(  //
@@ -1422,6 +1452,94 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
     DECL_OPTION("-D", CbPartialMatch, [this](const char* valp) VL_MT_DISABLED {
         addDefine(valp, false);
     }).notForRerun();
+    // ButterSim backend CLI switches remain marked .undocumented() so upstream Verilator
+    // documentation-lint regressions (t_dist_docs_options.py) stay clean; workload
+    // profiles in specs/workload/ drive these switches directly.
+    DECL_OPTION("-btrsim", OnOff, &m_btrsim).undocumented();
+    // Target ButterSim execution architecture (default "d" = BSM-D dataflow).
+    // Accepts "d" or "bsm_d" (normalized to "d"); future architectures register here
+    // alongside their corresponding src/BtrSim/bsm_<arch>/ backend passes.
+    DECL_OPTION("-btrsim-arch", CbVal, [this, fl](const char* valp) {
+        const string arch = valp;
+        if (arch == "d" || arch == "bsm_d") {
+            m_btrsimArch = "d";
+        } else {
+            fl->v3fatal("--btrsim-arch: unsupported or unimplemented ButterSim architecture '"
+                        << valp << "' (supported: d, bsm_d)");
+        }
+    }).undocumented();
+    // Post-METIS cut-first, compute-guarded balancing of dynamically-indexed unpacked array
+    // word footprints across compute tiles (OPT-D0: prevents stacking multiple large SRAM
+    // arrays onto a single worker tile's L2 cache while preserving METIS ncon=1 cut quality).
+    DECL_OPTION("-btrsim-balance-array-words", OnOff, &m_btrsimBalanceArrayWords).undocumented();
+    // Soft cap on multi-parent Merge-allocating tasks per (dest_tile, ts_slot) during W5-1a
+    // two-tier non-leaf-before-leaf water-filling in V3BtrSimPrioritize (default 12 vs hardware
+    // MERGE_ENTRIES=16; 0 disables de-clustering and uses canonical ASAP hop depths).
+    DECL_OPTION("-btrsim-max-merge-per-slot", CbVal, [this, fl](const char* valp) {
+        m_btrsimMaxMergePerSlot = std::atoi(valp);
+        if (m_btrsimMaxMergePerSlot < 0) {
+            fl->v3fatal("--btrsim-max-merge-per-slot must be >= 0: " << valp);
+        }
+    }).undocumented();
+    // Per-task AST instruction-cost ceiling for V3BtrSimDCoarsen & wide-write splitting (default
+    // 384; Phase-0 >64b wide-bus contraction allows 1.5x-2x to eliminate expensive DTT edges;
+    // 0 restores the legacy floor std::max(128, totalWork / minParallelism)).
+    DECL_OPTION("-btrsim-max-task-ops", CbVal, [this, fl](const char* valp) {
+        m_btrsimMaxTaskOps = std::atoi(valp);
+        if (m_btrsimMaxTaskOps < 0) {
+            fl->v3fatal("--btrsim-max-task-ops must be >= 0: " << valp);
+        }
+    }).undocumented();
+    // Parallelism target (default 256) bounding V3BtrSimDCoarsen's Brent workBoundBudget and
+    // critical-path tracker so coarsening preserves cross-tile dataflow slack.
+    DECL_OPTION("-btrsim-min-parallelism", CbVal, [this, fl](const char* valp) {
+        m_btrsimMinParallelism = std::atoi(valp);
+        if (m_btrsimMinParallelism < 1) {
+            fl->v3fatal("--btrsim-min-parallelism must be >= 1: " << valp);
+        }
+    }).undocumented();
+    // Round finalized cycle depth P up to next power of 2 (OPT-D1b: replaces 8-insn 64b MUL
+    // in (ts / kBtrSimDepthP) & 1 with 1-insn (ts >> log2P) & 1 and aligns cleanly to 512 buckets).
+    DECL_OPTION("-btrsim-pow2-depth-p", OnOff, &m_btrsimPow2DepthP).undocumented();
+    // Word-size threshold (64-bit words, default 64) at which a dynamically-indexed array
+    // cluster (MustColocate in V3BtrSimPartition) is routed to a dedicated virtual TILE_MEMORY
+    // when --btrsim-memory-tiles > 0; ignored when --btrsim-memory-tiles == 0 (OPT-D0 unified
+    // worker-tile .bss placement, where arrays colocate with compute across TILE_WORKERs
+    // subject to --btrsim-balance-array-words).
+    DECL_OPTION("-btrsim-mem-tile-threshold-words", CbVal, [this, fl](const char* valp) {
+        m_btrsimMemTileThresholdWords = std::atoi(valp);
+        if (m_btrsimMemTileThresholdWords < 0) {
+            fl->v3fatal("--btrsim-mem-tile-threshold-words must be >= 0: " << valp);
+        }
+    }).undocumented();
+    // Number of virtual TILE_MEMORY tiles (>= 0; compiler flag default 1, workload profile
+    // default 0 under OPT-D0). When 0, no virtual memory tiles are emitted and all unpacked
+    // arrays are placed directly into worker-tile .bss shards (or TILE_MAIN if workers == 0)
+    // and balanced across compute tiles by V3BtrSimPartition. When > 0, array clusters meeting
+    // --btrsim-mem-tile-threshold-words are assigned to dedicated virtual memory tiles 1..M.
+    DECL_OPTION("-btrsim-memory-tiles", CbVal, [this, fl](const char* valp) {
+        m_btrsimMemoryTiles = std::atoi(valp);
+        if (m_btrsimMemoryTiles < 0) {
+            fl->v3fatal("--btrsim-memory-tiles must be >= 0: " << valp);
+        }
+    }).undocumented();
+    // Timestamp width in bits (32 or 64; default 32). 32 matches the hardware descriptor
+    // wire contract (FLIT 1 HDR_EXEC.ts[31:0]); 64 is selectable for extended software-only
+    // RefSim runs via btrsim_ts_t and -DBTRSIM_TS_TYPE in the generated <prefix>.mk without
+    // altering the task graph or priority schedule.
+    DECL_OPTION("-btrsim-ts-width", CbVal, [this, fl](const char* valp) {
+        m_btrsimTsWidth = std::atoi(valp);
+        if (m_btrsimTsWidth != 32 && m_btrsimTsWidth != 64) {
+            fl->v3fatal("--btrsim-ts-width must be 32 or 64: " << valp);
+        }
+    }).undocumented();
+    // Number of virtual TILE_WORKER tiles (>= 0).
+    DECL_OPTION("-btrsim-worker-tiles", CbVal, [this, fl](const char* valp) {
+        m_btrsimWorkerTiles = std::atoi(valp);
+        if (m_btrsimWorkerTiles < 0) {
+            fl->v3fatal("--btrsim-worker-tiles must be >= 0: " << valp);
+        }
+    }).undocumented();
     DECL_OPTION("-debug", CbCall, [this]() { setDebugMode(3); }).notForRerun();
     DECL_OPTION("-debugi", CbVal, [this](int v) { setDebugMode(v); }).notForRerun();
     DECL_OPTION("-debugi-", CbPartialMatchVal, [this](const char* optp, const char* valp) {

@@ -53,6 +53,7 @@
 #include "V3EmitC.h"
 #include "V3EmitCBase.h"
 #include "V3EmitCMain.h"
+#include "V3EmitBtrSim.h"
 #include "V3EmitMk.h"
 #include "V3EmitMkJson.h"
 #include "V3EmitV.h"
@@ -648,7 +649,7 @@ static void process() {
 
         // Output the text
         if (!v3Global.opt.lintOnly() && !v3Global.opt.serializeOnly()
-            && !v3Global.opt.dpiHdrOnly()) {
+            && !v3Global.opt.dpiHdrOnly() && !v3Global.opt.btrsim()) {
             // Make parent module pointers available for all Emit stages below
             const EmitCParentModule emitCParentModule;
             // emitcInlines is first, as it may set needHInlines which other emitters read
@@ -667,8 +668,14 @@ static void process() {
         // End of conversion
         V3Stats::addStatPerf(V3Stats::STAT_WALLTIME_CVT, cvtWallTime.deltaTime());
     }
-    if (!v3Global.opt.serializeOnly()
-        && !v3Global.opt.dpiHdrOnly()) {  // Unfortunately we have some lint checks in emitcImp.
+    if (v3Global.opt.btrsim()) {
+        // ButterSim backend: replaces V3EmitC with the full dataflow task pipeline
+        // (V3BtrSimGraph -> V3BtrSimPartition -> V3BtrSimDCoarsen -> rebalancePostCoarsen ->
+        // V3BtrSimDAllocateArgs -> V3BtrSimPrioritize -> V3BtrSimDEmitTask -> V3EmitBtrSim).
+        V3EmitBtrSim::emit();
+    } else if (!v3Global.opt.serializeOnly()
+               && !v3Global.opt.dpiHdrOnly()) {  // Unfortunately we have some lint checks in
+                                                  // emitcImp.
         V3EmitC::emitcImp();
     }
     if (v3Global.opt.serializeOnly()) {
@@ -689,7 +696,10 @@ static void process() {
         V3EmitC::emitcFiles();
     }
 
-    if (!v3Global.opt.lintOnly() && !v3Global.opt.serializeOnly() && !v3Global.opt.dpiHdrOnly()) {
+    if (!v3Global.opt.lintOnly() && !v3Global.opt.serializeOnly() && !v3Global.opt.dpiHdrOnly()
+        && !v3Global.opt.btrsim()) {
+        // Under --btrsim, V3EmitBtrSim::emit() directly generates <prefix>.mk alongside
+        // btrsim_main.cpp, btrsim_tasks.h, btrsim_io.h, and btrsim_virt_tiles.h.
         if (v3Global.opt.main()) V3EmitCMain::emit();
 
         // V3EmitMk/V3EmitMkJson must be after all other emitters,

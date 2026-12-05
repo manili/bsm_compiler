@@ -391,7 +391,11 @@ void EmitCBaseVisitorConst::emitVarDecl(const AstVar* nodep, bool asRef) {
                                   && name.substr(name.size() - suffix.size()) == suffix;
             if (beStatic) puts("static thread_local ");
         }
+        if (v3Global.opt.btrsim() && nodep->isFuncLocal() && nodep->isWide() && !asRef) {
+            putns(nodep, "alignas(8) ");
+        }
         putns(nodep, nodep->vlArgType(true, false, false, asRef));
+        if (v3Global.opt.btrsim() && nodep->isFuncLocal() && !asRef) puts("{}");
         puts(";\n");
     }
 }

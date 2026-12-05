@@ -125,6 +125,21 @@ if(NOT FLEX_INCLUDE_DIR)
 endif()
 mark_as_advanced(FLEX_EXECUTABLE FLEX_INCLUDE_DIR)
 
+# Optional METIS dependency, used only by the compiler binary itself for
+# --btrsim dataflow graph tile partitioning (defines HAVE_METIS for
+# V3BtrSimPartition). Never linked into ButterSim's generated runtime output.
+option(VL_ENABLE_METIS "Enable METIS-based --btrsim tile partitioning if available" ON)
+if(VL_ENABLE_METIS)
+    find_path(METIS_INCLUDE_DIR metis.h)
+    find_library(METIS_LIBRARY metis)
+endif()
+if(METIS_INCLUDE_DIR AND METIS_LIBRARY)
+    set(HAVE_METIS TRUE)
+    message(STATUS "Found METIS: ${METIS_LIBRARY}")
+else()
+    set(HAVE_METIS FALSE)
+endif()
+
 # Build
 #set_property(GLOBAL PROPERTY JOB_POOLS one_job=1)
 

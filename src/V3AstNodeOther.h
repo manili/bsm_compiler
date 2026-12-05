@@ -2485,6 +2485,10 @@ class AstVar final : public AstNode {
     bool m_isStdRandomizeArg : 1;  // Argument variable created for std::randomize (__Varg*)
     bool m_processQueue : 1;  // Process queue variable
     bool m_mtaskCacheLineAlign : 1;  // Start MTask affinity group on a cache line
+    bool m_btrsimClockedState : 1;  // ButterSim backend: target of a '<=' (non-blocking) assignment,
+    //                              i.e. clocked register state. Set by V3Delayed while the
+    //                              AstAssignDly is still unambiguous; consumed by V3BtrSimGraph
+    //                              (which runs much later) to add cross-cycle edges.
     void init() {
         m_libInoutEnable = false;
         m_ansi = false;
@@ -2553,6 +2557,7 @@ class AstVar final : public AstNode {
         m_isStdRandomizeArg = false;
         m_processQueue = false;
         m_mtaskCacheLineAlign = false;
+        m_btrsimClockedState = false;
     }
 
 public:
@@ -2833,6 +2838,8 @@ public:
     bool isUsedLoopIdx() const { return m_usedLoopIdx; }
     bool mtaskCacheLineAlign() const { return m_mtaskCacheLineAlign; }
     void mtaskCacheLineAlign(bool flag) { m_mtaskCacheLineAlign = flag; }
+    bool btrsimClockedState() const { return m_btrsimClockedState; }
+    void btrsimClockedState(bool flag) { m_btrsimClockedState = flag; }
     bool isSc() const VL_MT_SAFE { return m_sc; }
     bool isScQuad() const;
     bool isScBv() const VL_MT_STABLE;

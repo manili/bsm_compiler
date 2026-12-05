@@ -403,6 +403,8 @@ set(COMMON_SOURCES
     V3WidthSel.cpp
 )
 
+include(BtrSim/BtrSim.cmake)
+
 set(COVERAGE_SOURCES VlcMain.cpp)
 
 # Note about tests:
@@ -610,6 +612,12 @@ add_dependencies(
 
 target_link_libraries(${verilator} PRIVATE Threads::Threads)
 
+if(HAVE_METIS)
+    target_compile_definitions(${verilator} PRIVATE HAVE_METIS)
+    target_include_directories(${verilator} PRIVATE ${METIS_INCLUDE_DIR})
+    target_link_libraries(${verilator} PRIVATE ${METIS_LIBRARY})
+endif()
+
 if(NOT MSVC)
     target_compile_features(${verilator} PRIVATE cxx_std_11)
 endif()
@@ -630,6 +638,7 @@ target_include_directories(
         ${CMAKE_CURRENT_BINARY_DIR}
         ${CMAKE_CURRENT_BINARY_DIR}/../include
         ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/BtrSim
 )
 
 if(WIN32)
